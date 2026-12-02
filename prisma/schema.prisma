@@ -44,6 +44,7 @@ model User {
   savedVideos       SavedVideo[]
   lessonCompletions LessonCompletion[]
   sessions          Session[]
+  calanderevents    CalanderEvent[]
 
   @@index([lastActiveAt])
 }
@@ -70,6 +71,24 @@ model MagicLinkToken {
 
   @@index([email])
 }
+
+model CalendarEvent{
+  id             String   @id @default(cuid())
+  creatorId      String
+  creator        User     @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  kind           String // EventContentKind: VIDEO | MESSAGE
+  videoId        String?
+  video          Video?   @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  message        String?
+  scheduledAt    DateTime // date + time together
+  status         String   @default("PLANNED") // EventStatus
+  notificationOn Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  @@index([creatorId, scheduledAt])
+  @@index([scheduledAt, status])
+}
+
 
 model HealthCheckIn {
   id            String   @id @default(cuid())
