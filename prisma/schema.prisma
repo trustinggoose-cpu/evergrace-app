@@ -44,7 +44,7 @@ model User {
   savedVideos       SavedVideo[]
   lessonCompletions LessonCompletion[]
   sessions          Session[]
-  calanderevents    CalanderEvent[]
+  calendarEvents    CalendarEvent[]
 
   @@index([lastActiveAt])
 }
@@ -181,6 +181,7 @@ model Video {
   progress        Progress[]
   savedBy         SavedVideo[]
   notifications   Notification[]
+  calendarEvents  CalendarEvent[]
   createdAt       DateTime         @default(now())
   publishedAt     DateTime?
 
