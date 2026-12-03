@@ -9,7 +9,7 @@ import { SESSION_COOKIE } from "@/lib/session-cookie";
  * real session and role server-side; middleware exists to avoid rendering a
  * signed-out shell, not to enforce authorization.
  */
-const MEMBER_PATHS = ["/dashboard", "/account"];
+const MEMBER_PATHS = ["/dashboard", "/account", "/calendar"];
 const ADMIN_PATHS = ["/admin"];
 
 export function middleware(request: NextRequest) {
@@ -36,5 +36,5 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/dashboard/:path*", "/account/:path*", "/admin/:path*"],
+  matcher: ["/dashboard/:path*", "/account/:path*", "/calendar/:path*", "/admin/:path*"],
 };
