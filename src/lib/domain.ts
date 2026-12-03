@@ -42,6 +42,12 @@ export type Stance = (typeof STANCES)[number];
 export const SAVED_KINDS = ["subscribed", "liked", "favorite"] as const;
 export type SavedKind = (typeof SAVED_KINDS)[number];
 
+export const EVENT_KINDS = ["VIDEO", "MESSAGE"] as const;
+export type EventKind = (typeof EVENT_KINDS)[number];
+
+export const EVENT_STATUSES = ["PLANNED", "COMPLETED", "SKIPPED"] as const;
+export type EventStatus = (typeof EVENT_STATUSES)[number];
+
 // ---------------------------------------------------------------------------
 // Access control — the prototype's planRank / accessRank / canView
 // ---------------------------------------------------------------------------
@@ -301,4 +307,115 @@ export function slugify(input: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 80);
+}
+
+// ---------------------------------------------------------------------------
+// Video calendar — pure rules (no Prisma, React, or Next; see domain.test.ts)
+// ---------------------------------------------------------------------------
+
+export const EVENT_STATUS_LABEL: Record<EventStatus, string> = {
+  PLANNED: "Planned",
+  COMPLETED: "Done",
+  SKIPPED: "Skipped",
+};
+
+/** A reminder is sent this long before the scheduled time... */
+export const REMINDER_LOOKAHEAD_MINUTES = 15;
+/** ...and is still worth sending this long after it (the cron may run late). */
+export const REMINDER_GRACE_MINUTES = 60;
+
+/** "YYYY-MM-DD" in the runtime's local time zone, used to group events by day. */
+export function localDayKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+/** The calendar's `?month=YYYY-MM` parameter; anything invalid means "this month". */
+export function parseMonthParam(
+  value: string | undefined,
+  now: Date = new Date(),
+): { year: number; month: number } {
+  const match = value ? /^(\d{4})-(0[1-9]|1[0-2])$/.exec(value) : null;
+  if (!match) return { year: now.getFullYear(), month: now.getMonth() + 1 };
+  return { year: Number(match[1]), month: Number(match[2]) };
+}
+
+export function monthParam(year: number, month: number): string {
+  return `${year}-${String(month).padStart(2, "0")}`;
+}
+
+/** `month` is 1-12. Moving past either end rolls the year. */
+export function shiftMonth(
+  year: number,
+  month: number,
+  delta: number,
+): { year: number; month: number } {
+  const index = year * 12 + (month - 1) + delta;
+  return { year: Math.floor(index / 12), month: (index % 12) + 1 };
+}
+
+export type MonthCell = { key: string; day: number; inMonth: boolean };
+
+/**
+ * The weeks (Sunday first) that cover one month, padded with the neighbouring
+ * months' days so every row has seven cells. `month` is 1-12.
+ */
+export function buildMonthGrid(year: number, month: number): MonthCell[][] {
+  const first = new Date(year, month - 1, 1);
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const weekCount = Math.ceil((first.getDay() + daysInMonth) / 7);
+
+  const weeks: MonthCell[][] = [];
+  for (let w = 0; w < weekCount; w += 1) {
+    const week: MonthCell[] = [];
+    for (let d = 0; d < 7; d += 1) {
+      const date = new Date(year, month - 1, 1 - first.getDay() + w * 7 + d);
+      week.push({
+        key: localDayKey(date),
+        day: date.getDate(),
+        inMonth: date.getMonth() === month - 1,
+      });
+    }
+    weeks.push(week);
+  }
+  return weeks;
+}
+
+export function isEventPast(scheduledAt: Date, now: Date = new Date()): boolean {
+  return scheduledAt.getTime() < now.getTime();
+}
+
+/** What to show for an event: the video's title, or the message itself. */
+export function eventTitle(event: {
+  kind: EventKind;
+  message: string | null;
+  video?: { title: string } | null;
+}): string {
+  if (event.kind === "VIDEO") return event.video?.title ?? "Video";
+  return event.message?.trim() || "Message";
+}
+
+/**
+ * Whether a reminder should go out now. Only planned video events with
+ * notifications switched on qualify: a reminder is a Notification row, and a
+ * Notification always points at a video.
+ */
+export function isReminderDue(
+  event: {
+    kind: EventKind;
+    status: EventStatus;
+    notificationOn: boolean;
+    scheduledAt: Date;
+  },
+  now: Date = new Date(),
+  lookaheadMinutes: number = REMINDER_LOOKAHEAD_MINUTES,
+  graceMinutes: number = REMINDER_GRACE_MINUTES,
+): boolean {
+  if (event.kind !== "VIDEO" || event.status !== "PLANNED" || !event.notificationOn) {
+    return false;
+  }
+  const msUntil = event.scheduledAt.getTime() - now.getTime();
+  return msUntil <= lookaheadMinutes * 60_000 && msUntil >= -graceMinutes * 60_000;
 }
