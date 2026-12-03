@@ -7,6 +7,8 @@ import {
   canView,
   computeStreak,
   deriveMemberStatus,
+  type EventKind,
+  type EventStatus,
   formatDuration,
   INTENSITY_LABEL,
   STANCE_LABEL,
@@ -841,4 +843,77 @@ export async function getLevelsWithVideos() {
       levelId: v.levelId,
     })),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Video calendar
+// ---------------------------------------------------------------------------
+
+export type CalendarEventItem = {
+  id: string;
+  kind: EventKind;
+  status: EventStatus;
+  /** ISO timestamp; the browser groups events by its own local day. */
+  scheduledAt: string;
+  notificationOn: boolean;
+  message: string | null;
+  video: { id: string; slug: string; title: string; duration: number } | null;
+  /** The viewer's watch progress on the event's video; null for messages. */
+  percentWatched: number | null;
+};
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The viewer's events for one month (`month` is 1-12). The window is padded by
+ * a week each side: the grid shows the neighbouring months' days, and members
+ * are in different time zones, so a UTC month boundary would drop events.
+ */
+export async function getCalendarMonth(
+  viewer: Viewer,
+  year: number,
+  month: number,
+): Promise<CalendarEventItem[]> {
+  const from = new Date(Date.UTC(year, month - 1, 1) - 7 * DAY_MS);
+  const to = new Date(Date.UTC(year, month, 1) + 7 * DAY_MS);
+
+  const rows = await prisma.calendarEvent.findMany({
+    where: { creatorId: viewer.id, scheduledAt: { gte: from, lt: to } },
+    include: { video: { select: { id: true, slug: true, title: true, duration: true } } },
+    orderBy: { scheduledAt: "asc" },
+  });
+
+  const videoIds = rows.flatMap((row) => (row.videoId ? [row.videoId] : []));
+  const progress = videoIds.length
+    ? await prisma.progress.findMany({
+        where: { userId: viewer.id, videoId: { in: videoIds } },
+        select: { videoId: true, percent: true },
+      })
+    : [];
+  const percentByVideo = new Map(progress.map((p) => [p.videoId, p.percent]));
+
+  return rows.map((row) => ({
+    id: row.id,
+    kind: row.kind as EventKind,
+    status: row.status as EventStatus,
+    scheduledAt: row.scheduledAt.toISOString(),
+    notificationOn: row.notificationOn,
+    message: row.message,
+    video: row.video,
+    percentWatched: row.video ? (percentByVideo.get(row.video.id) ?? 0) : null,
+  }));
+}
+
+export type SchedulableVideo = { id: string; title: string; duration: number };
+
+/** Published videos the viewer's plan can watch — the add-event form's choices. */
+export async function getSchedulableVideos(viewer: Viewer): Promise<SchedulableVideo[]> {
+  const videos = await prisma.video.findMany({
+    where: { status: "PUBLISHED" },
+    select: { id: true, title: true, duration: true, access: true },
+    orderBy: { title: "asc" },
+  });
+  return videos
+    .filter((video) => canView({ access: video.access as AccessLevel }, viewer))
+    .map(({ id, title, duration }) => ({ id, title, duration }));
 }
