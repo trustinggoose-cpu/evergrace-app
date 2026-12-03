@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
   ACCESS_LEVELS,
+  EVENT_KINDS,
   FOLLOW_KINDS,
   INTENSITIES,
   PLANS,
@@ -196,3 +197,33 @@ export const rosterFilterSchema = z.object({
 });
 
 export type RosterFilter = z.infer<typeof rosterFilterSchema>;
+
+// ---------------------------------------------------------------------------
+// Video calendar
+// ---------------------------------------------------------------------------
+
+/**
+ * `scheduledAt` is an ISO timestamp the browser builds from the member's local
+ * date and time, so the server never has to guess a time zone.
+ */
+export const calendarEventSchema = z
+  .object({
+    kind: z.enum(EVENT_KINDS),
+    videoId: z.string().min(1, "Please choose a video.").optional(),
+    message: z.string().trim().max(200, "Keep the message under 200 characters.").optional(),
+    scheduledAt: z.string().datetime({ message: "Please choose a valid date and time." }),
+    notificationOn: z.boolean().default(true),
+  })
+  .superRefine((value, ctx) => {
+    if (value.kind === "VIDEO" && !value.videoId) {
+      ctx.addIssue({ code: "custom", path: ["videoId"], message: "Please choose a video." });
+    }
+    if (value.kind === "MESSAGE" && !value.message) {
+      ctx.addIssue({ code: "custom", path: ["message"], message: "Please write a message." });
+    }
+  });
+export type CalendarEventInput = z.infer<typeof calendarEventSchema>;
+
+export const calendarEventIdSchema = z.object({
+  eventId: z.string().min(1),
+});
